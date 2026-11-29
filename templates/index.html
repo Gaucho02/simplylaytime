@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}New calculation{% endblock %}
+
+{% macro event_row(i, e) -%}
+<tr class="ev-row">
+  <td><input type="datetime-local" name="port-{{ i }}-ev_start" value="{{ e.start }}" aria-label="From"></td>
+  <td><input type="datetime-local" name="port-{{ i }}-ev_end" value="{{ e.end }}" aria-label="To"></td>
+  <td>
+    <select name="port-{{ i }}-ev_type" aria-label="Event type">
+      {% for t in event_types %}<option value="{{ t.value }}" {% if t.value == e.type %}selected{% endif %}>{{ event_labels[t] }}</option>{% endfor %}
+    </select>
+  </td>
+  <td><input type="text" name="port-{{ i }}-ev_remark" value="{{ e.remark }}" placeholder="Remark (as per SOF)" aria-label="Remark"></td>
+  <td class="actions"><button type="button" class="icon js-del-row" title="Remove row">&times;</button></td>
+</tr>
+{%- endmacro %}
+
+{% macro port_block(i, p) -%}
+<fieldset class="card port" data-index="{{ i }}">
+  <div class="card-head">
+    <legend>Port call</legend>
+    <button type="button" class="link js-del-port">Remove port</button>
+  </div>
+  <div class="grid">
+    <label>Port name<input type="text" name="port-{{ i }}-name" value="{{ p.name }}" placeholder="e.g. Rosario"></label>
+    <label>Operation
+      <select name="port-{{ i }}-operation">
+        <option value="load" {% if p.operation == 'load' %}selected{% endif %}>Loading</option>
+        <option value="discharge" {% if p.operation == 'discharge' %}selected{% endif %}>Discharging</option>
+      </select>
+    </label>
+    <label>NOR tendered<input type="datetime-local" name="port-{{ i }}-nor" value="{{ p.nor }}" required></label>
+    <label>Completed <small>(hoses off / docs; blank = end of last SOF row)</small>
+      <input type="datetime-local" name="port-{{ i }}-completed" value="{{ p.completed }}"></label>
+  </div>
+  <div class="grid">
+    <label>Allowed laytime
+      <select name="port-{{ i }}-allowed_mode" class="js-allowed-mode">
+        <option value="hours" {% if p.allowed_mode != 'rate' %}selected{% endif %}>Fixed hours</option>
+        <option value="rate" {% if p.allowed_mode == 'rate' %}selected{% endif %}>Rate × quantity</option>
+      </select>
+    </label>
+    <label class="mode-hours">Hours allowed<input type="text" inputmode="decimal" name="port-{{ i }}-allowed_hours" value="{{ p.allowed_hours }}" placeholder="e.g. 72"></label>
+    <label class="mode-rate">Rate per day (mt/day)<input type="text" inputmode="decimal" name="port-{{ i }}-rate" value="{{ p.rate }}" placeholder="e.g. 10,000"></label>
+    <label class="mode-rate">Cargo quantity (mt)<input type="text" inputmode="decimal" name="port-{{ i }}-quantity" value="{{ p.quantity }}" placeholder="e.g. 50,000"></label>
+    <label>Port holidays <small>(YYYY-MM-DD, comma separated)</small><input type="text" name="port-{{ i }}-holidays" value="{{ p.holidays }}" placeholder="2026-05-01"></label>
+  </div>
+
+  <h3>Statement of facts</h3>
+  <div class="table-scroll">
+  <table class="sof">
+    <thead><tr><th>From</th><th>To</th><th>Event</th><th>Remark</th><th></th></tr></thead>
+    <tbody class="js-events">
+      {% for e in p.events %}{{ event_row(i, e) }}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <button type="button" class="secondary js-add-row">+ Add SOF row</button>
+  <p class="hint">Enter the periods from the SOF. Any time between NOR and completion not covered by a row counts as laytime (time running). Where rows overlap, an excepted period (e.g. rain) takes precedence over working.</p>
+</fieldset>
+{%- endmacro %}
+
+{% block content %}
+<h1>Laytime calculation</h1>
+
+{% if errors %}
+<div class="alert">
+  <strong>Please check the inputs:</strong>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('main.calculate_view') }}" id="laytime-form" novalidate>
+  <fieldset class="card">
+    <legend>Voyage &amp; rates</legend>
+    <div class="grid">
+      <label class="wide">Reference <small>(vessel / cargo / CP date)</small><input type="text" name="reference" value="{{ state.reference }}" placeholder="MV ... / 50,000 mt ... / CP dd.mm.yy"></label>
+      <label>Currency<input type="text" name="currency" value="{{ state.currency }}" maxlength="5"></label>
+      <label>Demurrage rate per day<input type="text" inputmode="decimal" name="demurrage_rate" value="{{ state.demurrage_rate }}" placeholder="e.g. 20,000" required></label>
+      <label>Despatch rate per day <small>(blank = half demurrage)</small><input type="text" inputmode="decimal" name="despatch_rate" value="{{ state.despatch_rate }}" placeholder="½ DEM"></label>
+    </div>
+  </fieldset>
+
+  <fieldset class="card">
+    <legend>Laytime terms</legend>
+    <div class="grid">
+      <label>Calendar terms
+        <select name="terms_preset" id="terms_preset">
+          {% for p in presets %}<option value="{{ p }}" {% if p == state.terms_preset %}selected{% endif %}>{{ {'SHINC':'SHINC: Sundays & holidays included','SHEX':'SHEX: Sundays & holidays excepted','SSHEX':'SSHEX: Sat, Sun & holidays excepted','CUSTOM':'Custom excepted period'}[p] }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Laytime commences
+        <select name="commencement_rule">
+          {% for r in rules %}<option value="{{ r.value }}" {% if r.value == state.commencement_rule %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Turn time (hours)<input type="text" inputmode="decimal" name="turn_time_hours" value="{{ state.turn_time_hours }}"></label>
+    </div>
+    <div class="grid custom-window" id="custom-window">
+      <label>Excepted from
+        <select name="custom_start_day">{% for d in weekdays %}<option value="{{ loop.index0 }}" {% if loop.index0|string == state.custom_start_day|string %}selected{% endif %}>{{ d }}</option>{% endfor %}</select>
+      </label>
+      <label>at<input type="time" name="custom_start_time" value="{{ state.custom_start_time }}"></label>
+      <label>until
+        <select name="custom_end_day">{% for d in weekdays %}<option value="{{ loop.index0 }}" {% if loop.index0|string == state.custom_end_day|string %}selected{% endif %}>{{ d }}</option>{% endfor %}</select>
+      </label>
+      <label>at<input type="time" name="custom_end_time" value="{{ state.custom_end_time }}"></label>
+    </div>
+    <div class="checks">
+      <label class="check"><input type="checkbox" name="unless_used" {% if state.unless_used %}checked{% endif %}> Unless used <small>(work in excepted periods counts)</small></label>
+      <label class="check"><input type="checkbox" name="count_before_commencement" {% if state.count_before_commencement %}checked{% endif %}> Unless sooner commenced <small>(work before commencement counts)</small></label>
+      <label class="check"><input type="checkbox" name="once_on_demurrage" {% if state.once_on_demurrage %}checked{% endif %}> Once on demurrage, always on demurrage</label>
+      <label class="check"><input type="checkbox" name="reversible" {% if state.reversible %}checked{% endif %}> Reversible laytime <small>(load + discharge pooled)</small></label>
+    </div>
+    <div class="subhead">SOF events excepted from laytime</div>
+    <div class="checks">
+      {% for t in toggleable_types %}
+      <label class="check"><input type="checkbox" name="excepted_types" value="{{ t.value }}" {% if t.value in state.excepted_types %}checked{% endif %}> {{ event_labels[t] }}</label>
+      {% endfor %}
+      <label class="check"><input type="checkbox" name="breakdown_excepted_on_demurrage" {% if state.breakdown_excepted_on_demurrage %}checked{% endif %}> Vessel breakdown stays excepted on demurrage</label>
+    </div>
+  </fieldset>
+
+  <div id="ports">
+    {% for p in state.ports %}{{ port_block(loop.index0, p) }}{% endfor %}
+  </div>
+  <button type="button" class="secondary" id="add-port">+ Add port call</button>
+
+  <div class="submit-bar">
+    <button type="submit" class="primary">Calculate laytime</button>
+  </div>
+</form>
+
+<template id="port-tpl">{{ port_block('__i__', blank_port) }}</template>
+<template id="row-tpl">{{ event_row('__i__', {'start': '', 'end': '', 'type': 'working', 'remark': ''}) }}</template>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='form.js') }}"></script>{% endblock %}

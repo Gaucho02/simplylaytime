@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}simplylaytime{% endblock %} · laytime &amp; demurrage calculator</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="{{ url_for('main.index') }}">simply<strong>laytime</strong></a>
+      <nav>
+        <a href="{{ url_for('main.index') }}">New calculation</a>
+        <a href="{{ url_for('main.index', example=1) }}">Load example</a>
+        <a href="https://www.simplybroking.com" rel="noopener">simplybroking</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="wrap footer">
+    simplylaytime: laytime, demurrage &amp; despatch from the statement of facts.
+    Results are an aid to calculation and should be checked against the charter party.
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
