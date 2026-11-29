@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% set t = result.terms %}
+{% set cur = t.currency %}
+{% block title %}Laytime statement{% endblock %}
+{% block content %}
+<div class="result-head">
+  <div>
+    <h1>Laytime statement</h1>
+    {% if state.reference %}<p class="ref">{{ state.reference }}</p>{% endif %}
+    <p class="terms-line">
+      {{ t.terms_label }}{% if t.unless_used %} UU{% endif %} ·
+      {{ 'Reversible' if t.reversible else 'Non-reversible' }} ·
+      Commencement: {{ t.commencement_rule.label }}{% if t.commencement_rule.value == 'turn_time' %} ({{ t.turn_time|hours }}h){% endif %} ·
+      {{ 'Once on demurrage, always on demurrage' if t.once_on_demurrage else 'Exceptions apply on demurrage' }}
+    </p>
+  </div>
+  <div class="head-actions">
+    <form method="post" action="{{ url_for('main.edit') }}">
+      <input type="hidden" name="state_json" value="{{ state_json }}">
+      <button type="submit" class="secondary">Edit inputs</button>
+    </form>
+    <form method="post" action="{{ url_for('main.export_csv') }}">
+      <input type="hidden" name="state_json" value="{{ state_json }}">
+      <button type="submit" class="primary">Download CSV</button>
+    </form>
+    <button type="button" class="secondary" onclick="window.print()">Print</button>
+  </div>
+</div>
+
+<section class="summary">
+  <div class="stat"><span>Laytime allowed</span><strong>{{ result.allowed|duration }}</strong><em>{{ result.allowed|days }} days</em></div>
+  <div class="stat"><span>Laytime used</span><strong>{{ result.used|duration }}</strong><em>{{ result.used|days }} days</em></div>
+  {% if result.time_lost %}
+  <div class="stat lost"><span>Time lost (on demurrage)</span><strong>{{ result.time_lost|duration }}</strong><em>{{ result.time_lost|days }} days @ {{ t.demurrage_rate|money(cur) }}/day</em></div>
+  {% endif %}
+  {% if result.time_saved %}
+  <div class="stat saved"><span>Time saved</span><strong>{{ result.time_saved|duration }}</strong><em>{{ result.time_saved|days }} days @ {{ t.effective_despatch_rate|money(cur) }}/day</em></div>
+  {% endif %}
+  <div class="stat total {{ 'lost' if result.balance > 0 else ('saved' if result.balance < 0 else '') }}">
+    <span>{% if result.balance > 0 %}Demurrage due to owners{% elif result.balance < 0 %}Despatch due to charterers{% else %}Balance{% endif %}</span>
+    <strong>{{ (result.balance|abs)|money(cur) }}</strong>
+    {% if result.demurrage and result.despatch %}<em>Demurrage {{ result.demurrage|money(cur) }} less despatch {{ result.despatch|money(cur) }}</em>{% endif %}
+  </div>
+</section>
+
+{% for pr in result.ports %}
+<section class="card">
+  <div class="card-head">
+    <h2>{{ pr.port.name }} <small>{{ 'Loading' if pr.port.operation == 'load' else 'Discharging' }}</small></h2>
+  </div>
+  <dl class="facts">
+    <div><dt>NOR tendered</dt><dd>{{ pr.port.nor_tendered|dt }}</dd></div>
+    <div><dt>Laytime commenced</dt><dd>{{ pr.commencement|dt }}</dd></div>
+    <div><dt>Completed</dt><dd>{{ pr.completion|dt }}</dd></div>
+    <div><dt>Allowed{% if t.reversible %} (remaining){% endif %}</dt><dd>{{ pr.allowed|duration }} <small>({{ pr.port.allowed.describe() }})</small></dd></div>
+    <div><dt>Used at this port</dt><dd>{{ pr.used|duration }}</dd></div>
+    <div><dt>Laytime expired</dt><dd>{{ pr.laytime_expired_at|dt if pr.laytime_expired_at else '—' }}</dd></div>
+    {% if pr.settlement %}
+    <div><dt>{{ 'Demurrage' if pr.settlement.balance >= 0 else 'Despatch' }}</dt><dd><strong>{{ (pr.settlement.balance|abs)|money(cur) }}</strong></dd></div>
+    {% endif %}
+  </dl>
+  <div class="table-scroll">
+  <table class="timesheet">
+    <thead>
+      <tr><th>From</th><th>To</th><th class="num">Duration</th><th>Event</th><th>Remark</th><th>Treatment</th><th class="num">Counted</th><th class="num">Running total</th></tr>
+    </thead>
+    <tbody>
+      {% for r in pr.rows %}
+      <tr class="{{ 'dem' if r.on_demurrage else ('counted' if r.counted else 'excepted') }}">
+        <td>{{ r.start|dt }}</td>
+        <td>{{ r.end|dt }}</td>
+        <td class="num">{{ r.duration|duration }}</td>
+        <td>{{ r.description }}</td>
+        <td>{{ r.remark }}</td>
+        <td><span class="tag">{{ r.note }}</span></td>
+        <td class="num">{{ r.time_counted|duration if r.counted else '—' }}</td>
+        <td class="num">{{ r.running_total|duration }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endfor %}
+
+<p class="legend"><span class="sw counted"></span> Laytime counting <span class="sw excepted"></span> Not counted / excepted <span class="sw dem"></span> On demurrage</p>
+{% endblock %}
